@@ -18,7 +18,7 @@ class EmbedField extends FormField
     public $embedType = false;        // video, rich, link, photo
 
     private static $allowed_actions = [
-        'update'
+        'update',
     ];
 
     protected ?EmbedObject $object = null;
@@ -28,9 +28,10 @@ class EmbedField extends FormField
      * Restrict what type of embed object
      * @param string   The embed type (false (any), video, rich, link or photo)
      */
-    function setEmbedType($type = false): self
+    public function setEmbedType($type = false): self
     {
         $this->embedType = $type;
+
         return $this;
     }
 
@@ -62,6 +63,7 @@ class EmbedField extends FormField
         $properties['EmbedObject'] = $this->object;
 
         $field = parent::FieldHolder($properties);
+
         return $field;
     }
 
@@ -70,7 +72,7 @@ class EmbedField extends FormField
         return 'embed text';
     }
 
-    public function setValue($value, $data = null): self
+    public function setValue($value, $data = null): static
     {
 
         if ($value instanceof EmbedObject) {
@@ -84,7 +86,7 @@ class EmbedField extends FormField
 
     public function saveInto(DataObjectInterface $record): void
     {
-        $val = $this->Value();        // array[sourceurl],[data] (as json)
+        $val = $this->getValue();        // array[sourceurl],[data] (as json)
 
         $name = $this->getName();
         $sourceURL = $val['sourceurl'];
@@ -97,6 +99,7 @@ class EmbedField extends FormField
             if ($originalObject) {
                 $originalObject->delete();
             }
+
             return;
         }
 
@@ -146,13 +149,14 @@ class EmbedField extends FormField
             // new source
             $object = EmbedObject::create();
             $object->SourceURL = $sourceURL;
+
             try {
                 $object->updateFromURL();
             } catch (\Exception $e) {
                 return json_encode([
                     'status' => 'invalidurl',
                     'message' => '<a href="' . $sourceURL . '" target="_blank">' . $sourceURL . '</a> is not a valid source type.',
-                    'data' => []
+                    'data' => [],
                 ]);
             }
 
@@ -162,7 +166,7 @@ class EmbedField extends FormField
                     return json_encode([
                         'status' => 'invalidurl',
                         'message' => '<a href="' . $sourceURL . '" target="_blank">' . $sourceURL . '</a> is not a valid source type.',
-                        'data' => []
+                        'data' => [],
                     ]);
                 }
 
@@ -173,21 +177,21 @@ class EmbedField extends FormField
                         'ThumbnailURL' => $object->ThumbnailURL,
                         'Width' => $object->Width,
                         'Height' => $object->Height,
-                        'Title' => $object->Title
-                    ]
+                        'Title' => $object->Title,
+                    ],
                 ]);
             } else {
                 return json_encode([
                     'status' => 'invalidurl',
                     'message' => '<a href="' . $sourceURL . '" target="_blank">' . $sourceURL . '</a> is not a valid embed source.',
-                    'data' => []
+                    'data' => [],
                 ]);
             }
         } else {
             return json_encode([
                 'status' => 'nourl',
                 'message' => '',
-                'data' => []
+                'data' => [],
             ]);
         }
     }

@@ -5,14 +5,13 @@ namespace nathancox\EmbedField\Model;
 use DOMDocument;
 use Embed\Embed;
 use SilverStripe\ORM\DataObject;
-use SilverStripe\ORM\FieldType\DBHTMLText;
+use SilverStripe\Core\Validation\ValidationResult;
 
 /**
  * Represents an oembed object.  Basically populated from oembed so the front end has quick access to properties.
  */
 class EmbedObject extends DataObject
 {
-
     private static $db = [
         'SourceURL' => 'Varchar',
         'Title' => 'Varchar',
@@ -36,7 +35,7 @@ class EmbedObject extends DataObject
         'IFrameSrc' => 'Varchar',
         'URL' => 'Varchar',
         'Origin' => 'Varchar',
-        'WebPage' => 'Varchar'
+        'WebPage' => 'Varchar',
     ];
 
     private static $table_name = 'EmbedObject';
@@ -47,7 +46,7 @@ class EmbedObject extends DataObject
 
     public function sourceExists(): bool
     {
-        return ($this->isInDB() || $this->sourceExists);
+        return ($this->isInDB() && !empty($this->EmbedHTML)) || $this->sourceExists;
     }
 
     public function updateFromURL($sourceURL = null): void
@@ -55,10 +54,15 @@ class EmbedObject extends DataObject
         if (empty($sourceURL)) {
             $sourceURL = $this->SourceURL;
         }
-        $embed = new Embed();
-        $info = $embed->get($sourceURL);
-        // $info = Embed::create($sourceURL);
-        //Oembed::get_oembed_from_url($sourceURL);
+
+        try {
+            $embed = new Embed();
+            $info = $embed->get($sourceURL);
+        } catch (\Exception $e) {
+            $this->sourceExists = false;
+
+            return;
+        }
 
         $this->updateFromObject($info);
     }
@@ -82,12 +86,12 @@ class EmbedObject extends DataObject
                 // by writing custom detectors: https://github.com/oscarotero/Embed#detectors
 
                 $this->Type = $info->getOEmbed()->get('type') ? (string) $info->getOEmbed()->get('type') : '';
-                $this->Width = $info->getOEmbed()->get('width') ? (string) $info->getOEmbed()->get('width') : '';
-                $this->Height = $info->getOEmbed()->get('height') ? (string) $info->getOEmbed()->get('height') : '';
+                $this->Width = $info->getOEmbed()->get('width') ? (int) $info->getOEmbed()->get('width') : 0;
+                $this->Height = $info->getOEmbed()->get('height') ? (int) $info->getOEmbed()->get('height') : 0;
 
                 $this->ThumbnailURL = (string) $info->image;
-                $this->ThumbnailWidth = $info->getOEmbed()->get('thumbnail_width') ? (string) $info->getOEmbed()->get('thumbnail_width') : '';
-                $this->ThumbnailHeight = $info->getOEmbed()->get('thumbnail_height') ? (string) $info->getOEmbed()->get('thumbnail_height') : '';
+                $this->ThumbnailWidth = $info->getOEmbed()->get('thumbnail_width') ? (int) $info->getOEmbed()->get('thumbnail_width') : 0;
+                $this->ThumbnailHeight = $info->getOEmbed()->get('thumbnail_height') ? (int) $info->getOEmbed()->get('thumbnail_height') : 0;
 
                 $this->ProviderURL = (string) $info->providerUrl;
                 $this->ProviderName = $info->providerName;
@@ -130,7 +134,7 @@ class EmbedObject extends DataObject
                             foreach ($queryStrings as $key => $value) {
                                 $params[key($value)] = $value[key($value)];
                             }
-                            $queryString =  http_build_query($params);
+                            $queryString = http_build_query($params);
                             $url_parts['query'] = $queryString;
                         }
 
@@ -140,7 +144,7 @@ class EmbedObject extends DataObject
                             $url_parts['host'] = $YTEnhancedPrivacyLink;
                         }
 
-                        $queryString =  http_build_query($params);
+                        $queryString = http_build_query($params);
 
                         $iFrameSrc = $this->unparse_url($url_parts);
 
@@ -172,19 +176,19 @@ class EmbedObject extends DataObject
         }
     }
 
-    function unparse_url($parsed_url)
+    public function unparse_url($parsed_url)
     {
-        $scheme   = isset($parsed_url['scheme']) ? $parsed_url['scheme'] . '://' : '';
-        $host     = isset($parsed_url['host']) ? $parsed_url['host'] : '';
-        $port     = isset($parsed_url['port']) ? ':' . $parsed_url['port'] : '';
-        $user     = isset($parsed_url['user']) ? $parsed_url['user'] : '';
-        $pass     = isset($parsed_url['pass']) ? ':' . $parsed_url['pass']  : '';
-        $pass     = ($user || $pass) ? "$pass@" : '';
-        $path     = isset($parsed_url['path']) ? $parsed_url['path'] : '';
-        $query    = isset($parsed_url['query']) ? '?' . $parsed_url['query'] : '';
+        $scheme = isset($parsed_url['scheme']) ? $parsed_url['scheme'] . '://' : '';
+        $host = $parsed_url['host'] ?? '';
+        $port = isset($parsed_url['port']) ? ':' . $parsed_url['port'] : '';
+        $user = $parsed_url['user'] ?? '';
+        $pass = isset($parsed_url['pass']) ? ':' . $parsed_url['pass'] : '';
+        $pass = ($user || $pass) ? $pass . '@' : '';
+        $path = $parsed_url['path'] ?? '';
+        $query = isset($parsed_url['query']) ? '?' . $parsed_url['query'] : '';
         $fragment = isset($parsed_url['fragment']) ? '#' . $parsed_url['fragment'] : '';
 
-        return "$scheme$user$pass$host$port$path$query$fragment";
+        return $scheme . $user . $pass . $host . $port . $path . $query . $fragment;
     }
 
 
@@ -209,7 +213,21 @@ class EmbedObject extends DataObject
         unset($array['RecordClassName']);
         unset($array['ID']);
         unset($array['SourceURL']);
+
         return $array;
+    }
+
+    public function validate(): ValidationResult
+    {
+        $result = parent::validate();
+        if (!$this->isInDB() || $this->isChanged('SourceURL')) {
+            $this->updateFromURL();
+        }
+        if (!empty($this->SourceURL) && empty($this->EmbedHTML)) {
+            $result->addError('A valid embed source URL is required.');
+        }
+
+        return $result;
     }
 
     public function onBeforeWrite(): void
@@ -221,13 +239,13 @@ class EmbedObject extends DataObject
         }
     }
 
-
-    public function forTemplate(): ?DBHTMLText
+    public function forTemplate(): string
     {
         if ($this->Type) {
             return $this->renderWith($this->ClassName . '_' . $this->Type);
         }
-        return null;
+
+        return '';
     }
 
     /**
@@ -241,6 +259,7 @@ class EmbedObject extends DataObject
         if (empty($height) || empty($width)) {
             return '';
         }
+
         return ($this->Height / $this->Width) * 100 . '%';
     }
 }
